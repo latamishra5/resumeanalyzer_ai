@@ -144,6 +144,15 @@ user_activity_table = Table(
     Column("created_at", DateTime, server_default=func.current_timestamp()),
 )
 
+login_attempts_table = Table(
+    "login_attempts",
+    METADATA,
+    Column("identifier", String(255), primary_key=True),
+    Column("attempt_count", Integer, nullable=False, default=0),
+    Column("window_started", DateTime, nullable=False),
+    Column("locked_until", DateTime),
+)
+
 FEEDBACK_METADATA = MetaData()
 
 feedback_table = Table(

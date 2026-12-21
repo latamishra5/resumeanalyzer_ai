@@ -11,6 +11,7 @@ from backend.auth.security import hash_password as _hash_password, verify_passwo
 from backend.database.db import (
     get_engine,
     init_all_tables,
+    login_attempts_table,
     user_activity_table,
     user_sessions_table,
     users_table,
@@ -39,6 +40,145 @@ class AuthService:
     def init_auth_tables(self):
         """Initialize authentication tables."""
         init_all_tables(self.engine, include_feedback=(self.engine.dialect.name != "sqlite"))
+        self.cleanup_expired_sessions()
+
+    def _login_limit_key(self, username_or_email: str) -> str:
+        return str(username_or_email or "").strip().lower()[:255]
+
+    def _resolve_login_limit_key(self, username_or_email: str) -> str:
+        """Resolve known users to a stable account key across username/email aliases."""
+        normalized = self._login_limit_key(username_or_email)
+        if not normalized:
+            return ""
+        try:
+            with self.engine.connect() as conn:
+                row = conn.execute(
+                    text("SELECT id FROM users WHERE username = :ident OR email = :ident LIMIT 1"),
+                    {"ident": username_or_email.strip()},
+                ).fetchone()
+            if row:
+                return f"account:{int(row[0])}"
+        except Exception:
+            logger.exception("Could not resolve login throttle key")
+        return f"identity:{normalized}"
+
+    def check_login_allowed(self, username_or_email: str) -> tuple[bool, str]:
+        """Check a persistent 15-minute login throttle for the supplied identity."""
+        key = self._resolve_login_limit_key(username_or_email)
+        if not key:
+            return False, "Please enter a username or email."
+
+        now = _utc_now()
+        now_param = _ts_param(self.engine, now)
+        window_param = _ts_param(self.engine, now - timedelta(minutes=15))
+        with self.engine.begin() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT attempt_count, window_started, locked_until
+                    FROM login_attempts WHERE identifier = :key
+                """),
+                {"key": key},
+            ).fetchone()
+            if not row:
+                return True, ""
+
+            attempt_count, window_started, locked_until = row
+            if locked_until is not None:
+                locked_until_param = locked_until if self.engine.dialect.name != "sqlite" else locked_until
+                if isinstance(locked_until_param, str):
+                    locked_until_param = datetime.fromisoformat(locked_until_param)
+                if locked_until_param > now:
+                    return False, "Too many failed attempts. Try again in 15 minutes."
+
+            if window_started is not None:
+                if isinstance(window_started, str):
+                    window_started = datetime.fromisoformat(window_started)
+                if window_started < now - timedelta(minutes=15):
+                    conn.execute(
+                        text("DELETE FROM login_attempts WHERE identifier = :key"),
+                        {"key": key},
+                    )
+            return True, ""
+
+    def record_failed_login(self, username_or_email: str) -> bool:
+        """Record a failed login and lock the identity after five failures."""
+        key = self._resolve_login_limit_key(username_or_email)
+        if not key:
+            return False
+
+        now = _utc_now()
+        now_param = _ts_param(self.engine, now)
+        cutoff = now - timedelta(minutes=15)
+        cutoff_param = _ts_param(self.engine, cutoff)
+        with self.engine.begin() as conn:
+            row = conn.execute(
+                text("SELECT attempt_count, window_started FROM login_attempts WHERE identifier = :key"),
+                {"key": key},
+            ).fetchone()
+            if not row:
+                conn.execute(
+                    login_attempts_table.insert().values(
+                        identifier=key,
+                        attempt_count=1,
+                        window_started=now,
+                        locked_until=None,
+                    )
+                )
+                return False
+
+            attempt_count, window_started = row
+            if isinstance(window_started, str):
+                window_started = datetime.fromisoformat(window_started)
+            if window_started < cutoff:
+                conn.execute(
+                    text("DELETE FROM login_attempts WHERE identifier = :key"),
+                    {"key": key},
+                )
+                conn.execute(
+                    login_attempts_table.insert().values(
+                        identifier=key,
+                        attempt_count=1,
+                        window_started=now,
+                        locked_until=None,
+                    )
+                )
+                return False
+
+            conn.execute(
+                text("""
+                    UPDATE login_attempts
+                    SET attempt_count = attempt_count + 1
+                    WHERE identifier = :key
+                """),
+                {"key": key},
+            )
+            attempt_count = conn.execute(
+                text("SELECT attempt_count FROM login_attempts WHERE identifier = :key"),
+                {"key": key},
+            ).scalar() or (attempt_count + 1)
+            locked_until = now + timedelta(minutes=15) if attempt_count >= 5 else None
+            conn.execute(
+                text("""
+                    UPDATE login_attempts
+                    SET locked_until = :locked_until
+                    WHERE identifier = :key
+                """),
+                {
+                    "locked_until": _ts_param(self.engine, locked_until) if locked_until else None,
+                    "key": key,
+                },
+            )
+            return attempt_count >= 5
+
+    def clear_failed_logins(self, username_or_email: str) -> None:
+        key = self._resolve_login_limit_key(username_or_email)
+        if not key:
+            return
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM login_attempts WHERE identifier = :key"),
+                {"key": key},
+            )
 
     @staticmethod
     def hash_password(password):
@@ -110,11 +250,15 @@ class AuthService:
             return True, "Registration successful"
         except Exception as exc:
             logger.exception("Registration failed: %s", exc)
-            return False, f"Registration failed: {str(exc)}"
+            return False, "Registration failed. Please try again."
 
     def login_user(self, username_or_email, password, ip_address="unknown", user_agent="unknown"):
         """Authenticate user and create session."""
         try:
+            allowed, limit_message = self.check_login_allowed(username_or_email)
+            if not allowed:
+                return False, limit_message, None
+
             with self.engine.begin() as conn:
                 user = conn.execute(
                     text("""
@@ -126,11 +270,13 @@ class AuthService:
                 ).fetchone()
 
                 if not user:
+                    self.record_failed_login(username_or_email)
                     return False, "Invalid credentials", None
 
                 user_id, username, email, stored_hash, full_name, _is_active = user
                 is_valid, needs_rehash = _verify_password(password, stored_hash)
                 if not is_valid:
+                    self.record_failed_login(username_or_email)
                     return False, "Invalid credentials", None
 
                 if needs_rehash:
@@ -158,6 +304,7 @@ class AuthService:
                 )
 
             self.log_activity(user_id, "login", f"User logged in: {username}", ip_address=ip_address)
+            self.clear_failed_logins(username_or_email)
             return True, "Login successful", {
                 "authenticated": True,
                 "user_id": user_id,
@@ -168,7 +315,7 @@ class AuthService:
             }
         except Exception as exc:
             logger.exception("Login failed: %s", exc)
-            return False, f"Login failed: {str(exc)}", None
+            return False, "Login failed. Please try again.", None
 
     def logout_user(self, session_token=None, user_id=None, ip_address="unknown"):
         """Logout user and invalidate session."""
@@ -314,13 +461,22 @@ class AuthService:
             return []
 
     def cleanup_expired_sessions(self):
-        """Clean up expired sessions."""
+        """Clean up expired sessions and stale login-throttle records."""
         try:
             now_param = _ts_param(self.engine, _utc_now())
+            cutoff_param = _ts_param(self.engine, _utc_now() - timedelta(minutes=15))
             with self.engine.begin() as conn:
                 conn.execute(
                     text("DELETE FROM user_sessions WHERE expires_at < :now_dt"),
                     {"now_dt": now_param},
+                )
+                conn.execute(
+                    text("""
+                        DELETE FROM login_attempts
+                        WHERE (locked_until IS NOT NULL AND locked_until < :now_dt)
+                           OR (locked_until IS NULL AND window_started < :cutoff_dt)
+                    """),
+                    {"now_dt": now_param, "cutoff_dt": cutoff_param},
                 )
         except Exception:
             pass

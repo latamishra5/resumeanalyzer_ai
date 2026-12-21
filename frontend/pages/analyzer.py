@@ -26,6 +26,40 @@ from frontend.components.ui_components import apply_modern_styles, page_header
 
 logger = logging.getLogger(__name__)
 
+MAX_RESUME_UPLOAD_BYTES = 10 * 1024 * 1024
+ALLOWED_RESUME_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def validate_uploaded_resume(uploaded_file) -> tuple[bool, str]:
+    """Validate resume upload size, extension, MIME type, and file signature."""
+    if uploaded_file is None:
+        return False, "Please upload a resume."
+
+    size = getattr(uploaded_file, "size", None)
+    if size is None:
+        size = len(uploaded_file.getvalue())
+    if size <= 0:
+        return False, "The uploaded file is empty."
+    if size > MAX_RESUME_UPLOAD_BYTES:
+        return False, "Resume files must be 10 MB or smaller."
+
+    name = (getattr(uploaded_file, "name", "") or "").lower()
+    uploaded_type = getattr(uploaded_file, "type", "")
+    content = uploaded_file.getvalue()
+    if name.endswith(".pdf"):
+        if uploaded_type not in ("", "application/pdf") or not content.startswith(b"%PDF-"):
+            return False, "Please upload a valid PDF resume."
+    elif name.endswith(".docx"):
+        if uploaded_type not in ("", ALLOWED_RESUME_TYPES["docx"]) or not content.startswith(b"PK"):
+            return False, "Please upload a valid DOCX resume."
+    else:
+        return False, "Only PDF and DOCX resume files are supported."
+
+    return True, ""
+
 
 def _st_notifier(level, message):
     if level == "error":
@@ -118,6 +152,11 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
                 """, unsafe_allow_html=True)
 
         if uploaded_file:
+            upload_valid, upload_message = validate_uploaded_resume(uploaded_file)
+            if not upload_valid:
+                st.error(upload_message)
+                st.stop()
+
             analyze_standard = st.button(
                 "Analyze My Resume",
                 icon=":material/manage_search:",
@@ -130,26 +169,31 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
                 with st.spinner("Analyzing your document..."):
                     text = ""
                     try:
-                        if uploaded_file.type == "application/pdf":
+                        file_name = (uploaded_file.name or "").lower()
+                        if file_name.endswith(".pdf"):
                             try:
                                 text = analyzer.extract_text_from_pdf(uploaded_file)
-                            except Exception as pdf_error:
-                                st.error(f"PDF extraction failed: {str(pdf_error)}")
+                            except Exception:
+                                logger.exception("Primary PDF extraction failed")
+                                st.error("PDF text extraction failed.")
                                 st.info("Trying alternative PDF extraction method...")
                                 try:
                                     text = ai_analyzer.extract_text_from_pdf(uploaded_file)
-                                except Exception as backup_error:
-                                    st.error(f"All PDF extraction methods failed: {str(backup_error)}")
+                                except Exception:
+                                    logger.exception("Backup PDF extraction failed")
+                                    st.error("The PDF could not be processed. Please try a text-based PDF.")
                                     return
-                        elif uploaded_file.type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                        elif file_name.endswith(".docx"):
                             try:
                                 text = analyzer.extract_text_from_docx(uploaded_file)
-                            except Exception as docx_error:
-                                st.error(f"DOCX extraction failed: {str(docx_error)}")
+                            except Exception:
+                                logger.exception("Primary DOCX extraction failed")
+                                st.error("DOCX text extraction failed.")
                                 try:
                                     text = ai_analyzer.extract_text_from_docx(uploaded_file)
-                                except Exception as backup_error:
-                                    st.error(f"All DOCX extraction methods failed: {str(backup_error)}")
+                                except Exception:
+                                    logger.exception("Backup DOCX extraction failed")
+                                    st.error("The DOCX could not be processed. Please try another document.")
                                     return
                         else:
                             text = uploaded_file.getvalue().decode()
@@ -157,8 +201,9 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
                         if not text or text.strip() == "":
                             st.error("Could not extract any text from the uploaded file. Please try a different file.")
                             return
-                    except Exception as e:
-                        st.error(f"Error reading file: {str(e)}")
+                    except Exception:
+                        logger.exception("Resume file could not be read")
+                        st.error("The resume file could not be read.")
                         return
 
                     analysis = analyzer.analyze_resume({'raw_text': text}, role_info)
@@ -209,9 +254,9 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
                         }
                         save_analysis_data(resume_id, analysis_data)
                         st.success("Resume data saved successfully!")
-                    except Exception as e:
-                        logger.exception("Error saving standard analysis to database: %s", e)
-                        st.error(f"Error saving to database: {str(e)}")
+                    except Exception:
+                        logger.exception("Error saving standard analysis to database")
+                        st.error("The resume analysis could not be saved. Please try again.")
 
                 col1, col2 = st.columns(2)
 
@@ -946,6 +991,11 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
                 unsafe_allow_html=True,
             )
         else:
+            upload_valid, upload_message = validate_uploaded_resume(uploaded_file)
+            if not upload_valid:
+                st.error(upload_message)
+                st.stop()
+
             analyze_ai = st.button(
                 "Analyze with AI",
                 icon=":material/smart_toy:",
@@ -957,14 +1007,16 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
             if analyze_ai:
                 with st.spinner(f"Analyzing your resume with {ai_model}..."):
                     try:
-                        if uploaded_file.type == "application/pdf":
+                        file_name = (uploaded_file.name or "").lower()
+                        if file_name.endswith(".pdf"):
                             _text = analyzer.extract_text_from_pdf(uploaded_file)
-                        elif uploaded_file.type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                        elif file_name.endswith(".docx"):
                             _text = analyzer.extract_text_from_docx(uploaded_file)
                         else:
                             _text = uploaded_file.getvalue().decode()
-                    except Exception as e:
-                        st.error(f"Error reading file: {str(e)}")
+                    except Exception:
+                        logger.exception("AI resume file could not be read")
+                        st.error("The resume file could not be read.")
                         st.stop()
 
                     try:
@@ -974,9 +1026,10 @@ def render_analyzer(analyzer, ai_analyzer, job_roles):
                             progress_bar.progress(10)
 
                             local_ai_analyzer = AIResumeAnalyzer(notifier=_st_notifier)
-                            if uploaded_file.type == "application/pdf":
+                            file_name = (uploaded_file.name or "").lower()
+                            if file_name.endswith(".pdf"):
                                 resume_text = local_ai_analyzer.extract_text_from_pdf(uploaded_file)
-                            elif uploaded_file.type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+                            elif file_name.endswith(".docx"):
                                 resume_text = local_ai_analyzer.extract_text_from_docx(uploaded_file)
                             else:
                                 resume_text = uploaded_file.getvalue().decode('utf-8')

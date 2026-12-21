@@ -28,6 +28,20 @@ def test_scrypt_and_legacy_password_verification():
     assert ok_plain is True and rehash_plain is True
 
 
+def test_login_attempt_lockout(tmp_path):
+    auth = AuthService(db_path=tmp_path / "lockout.db")
+    assert auth.register_user("locked", "locked@example.com", "Locked!234", full_name="Locked")[0]
+
+    for identifier in ("locked", "locked", "locked@example.com", "locked", "locked@example.com"):
+        ok, _, _ = auth.login_user(identifier, "wrong-password")
+        assert not ok
+
+    ok, message, session = auth.login_user("locked", "Locked!234")
+    assert not ok
+    assert "Too many failed attempts" in message
+    assert session is None
+
+
 def test_auth_service_register_login_and_legacy_upgrade(tmp_path):
     db_file = tmp_path / "auth.db"
     auth = AuthService(db_path=db_file)

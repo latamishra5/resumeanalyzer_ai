@@ -43,7 +43,10 @@ class AIResumeAnalyzer:
 
         self.gemini_client = (
             genai.Client(api_key=self.google_api_key)
-            if self.google_api_key and self.google_api_key != "your_google_api_key_here"
+            if self.google_api_key and self.google_api_key not in {
+                "your_google_api_key_here",
+                "your_google_gemini_api_key_here",
+            }
             else None
         )
 

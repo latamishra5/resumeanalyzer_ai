@@ -13,6 +13,34 @@ import backend.jobs.job_feed as job_feed_mod
 from backend.jobs.webdriver_utils import get_chrome_version
 from backend.services.dashboard_service import DashboardService, _parse_skills_field
 from backend.services.feedback_service import FeedbackService
+from frontend.pages.analyzer import validate_uploaded_resume
+
+
+class _UploadedResume:
+    def __init__(self, name, content, uploaded_type, size=None):
+        self.name = name
+        self.type = uploaded_type
+        self._content = content
+        self.size = size if size is not None else len(content)
+
+    def getvalue(self):
+        return self._content
+
+
+def test_resume_upload_validation():
+    valid_pdf = _UploadedResume("resume.pdf", b"%PDF-1.7 sample", "application/pdf")
+    assert validate_uploaded_resume(valid_pdf) == (True, "")
+
+    invalid_pdf = _UploadedResume("resume.pdf", b"<html>", "application/pdf")
+    assert validate_uploaded_resume(invalid_pdf)[0] is False
+
+    oversized = _UploadedResume(
+        "resume.pdf",
+        b"%PDF-1.7",
+        "application/pdf",
+        size=10 * 1024 * 1024 + 1,
+    )
+    assert validate_uploaded_resume(oversized)[0] is False
 
 
 def test_normalize_database_url():

@@ -11,6 +11,8 @@ import backend.database.connection as conn_mod
 import backend.database.db as db_mod
 from backend.database.db import ai_analysis_table, feedback_table, init_all_tables, resume_analysis_table, resume_data_table
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
 
 def test_public_frontend_apptest_all_pages(tmp_path, monkeypatch):
     resume_db = tmp_path / "fe_resume.db"
@@ -25,7 +27,7 @@ def test_public_frontend_apptest_all_pages(tmp_path, monkeypatch):
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        at = AppTest.from_file("app.py", default_timeout=90)
+        at = AppTest.from_file(ROOT_DIR / "app.py", default_timeout=90)
         at.run(timeout=90)
         assert not at.exception and not at.error
         assert "is_admin" not in at.session_state
@@ -41,14 +43,14 @@ def test_public_frontend_apptest_all_pages(tmp_path, monkeypatch):
             assert not at.error, [e.value for e in at.error]
             assert at.session_state["page"] == slug
 
-        at_qp = AppTest.from_file("app.py", default_timeout=90)
+        at_qp = AppTest.from_file(ROOT_DIR / "app.py", default_timeout=90)
         at_qp.query_params["page"] = "analyzer"
         at_qp.run(timeout=90)
         assert not at_qp.exception and not at_qp.error
         assert at_qp.session_state["page"] == "resume_analyzer"
 
         # Account workflow in sidebar (Sign Up / Sign In buttons render without admin controls)
-        at_auth = AppTest.from_file("app.py", default_timeout=90)
+        at_auth = AppTest.from_file(ROOT_DIR / "app.py", default_timeout=90)
         at_auth.run(timeout=90)
         signin_btn = [b for b in at_auth.sidebar.button if b.label == "Sign In"]
         signup_btn = [b for b in at_auth.sidebar.button if b.label == "Sign Up"]
@@ -92,7 +94,7 @@ def test_backend_admin_portal_apptest_all_sections(tmp_path, monkeypatch):
         warnings.simplefilter("always")
 
         # First-time setup flow
-        at = AppTest.from_file("backend/admin/app.py", default_timeout=90)
+        at = AppTest.from_file(ROOT_DIR / "backend/admin/app.py", default_timeout=90)
         at.run(timeout=90)
         assert not at.exception and not at.error
         assert any("First-Time Admin Setup" in s.value for s in at.subheader)
@@ -132,7 +134,7 @@ def test_backend_admin_portal_apptest_all_sections(tmp_path, monkeypatch):
                 )
             )
 
-        at2 = AppTest.from_file("backend/admin/app.py", default_timeout=90)
+        at2 = AppTest.from_file(ROOT_DIR / "backend/admin/app.py", default_timeout=90)
         at2.run(timeout=90)
         assert any("Admin Sign In" in s.value for s in at2.subheader)
 
