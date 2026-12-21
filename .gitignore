@@ -1,44 +1,25 @@
-# Environment variables and secrets
+# Environment variables
 .env
-.env.*
-!.env.example
-.streamlit/secrets.toml
+.env.local
+.env.production
 
-# Python cache & packaging artifacts
+# Python cache
 __pycache__/
-*.py[cod]
+*.pyc
 *.pyo
 *.pyd
-*$py.class
-build/
-dist/
-*.egg-info/
 
-# Testing & linting caches
-.pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
-.mypy_cache/
-.ruff_cache/
-
-# Databases & SQLite journal/WAL files
+# Database
 *.db
-*.db-journal
-*.db-wal
-*.db-shm
-*.sqlite
-*.sqlite3
+resume_data.db
 
 # Virtual environments
 env/
 venv/
-.venv/
 
-# OS & Google Drive metadata files
+# OS files
 .DS_Store
 Thumbs.db
-desktop.ini
 
 # IDE files
 .vscode/
@@ -48,13 +29,13 @@ desktop.ini
 
 # Logs
 *.log
-logs/
 
 # Temporary files
 tmp/
 temp/
 
-# Local binaries & WebDriver caches
+# Poppler (too many files for git)
 poppler/
-chromedriver*
-.wdm/
+
+# Virtual environment
+venv/

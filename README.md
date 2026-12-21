@@ -98,29 +98,8 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit .env file with your API keys
 
-# 5. Run the public frontend application
+# 5. Run the application
 streamlit run app.py
-
-# 6. Run the isolated backend admin portal (separate port)
-python run_admin.py
-```
-
-### Method 2: Docker & PostgreSQL (Production Local/Cloud)
-
-```bash
-cp .env.example .env
-# Set POSTGRES_PASSWORD, GOOGLE_API_KEY, and optional ADMIN_EMAIL / ADMIN_PASSWORD
-docker compose up --build
-```
-
-- **Public Frontend**: `http://localhost:8501`
-- **Backend Admin Portal**: `http://localhost:8502`
-- **Render Blueprint**: Deploy directly via `render.yaml` with managed PostgreSQL (`DATABASE_URL`).
-
-### Running Tests
-
-```bash
-pytest -v
 ```
 
 ### Method 2: One-Click Deployment
@@ -265,36 +244,38 @@ sqlite3.OperationalError: no such table
 
 ```
 resumeanalyzer_ai/
-├── 📄 app.py                        # Root public frontend Streamlit entrypoint
-├── 📄 run_app.py                    # Public application launcher
-├── 📄 run_admin.py                  # Standalone Backend Admin Portal launcher (port 8502)
-├── 📄 requirements.txt              # Python dependencies
-├── 📄 .env.example                  # Environment variables template
-├── 📄 README.md                     # Project documentation
-├── 📁 frontend/                     # Public Streamlit UI layer (no admin login)
-│   ├── 📄 app.py                    # App coordinator, navigation & sidebar
-│   ├── 📁 pages/                    # Page views (home, analyzer, builder, dashboard, job_search, feedback, about)
-│   ├── 📁 components/               # Reusable UI components & auth UI
-│   ├── 📁 styles/
-│   │   └── 📄 style.css             # Main styles
-│   └── 📁 assets/                   # UI static assets
-├── 📁 backend/                      # Business logic, data layer & backend Admin Portal
-│   ├── 📁 admin/                    # Dedicated Admin Portal (auth, service, Streamlit console)
-│   ├── 📁 config/                   # Paths, settings, courses & job roles
-│   ├── 📁 database/                 # SQLite connections, SQLAlchemy models & schemas
-│   ├── 📁 auth/                     # Authentication & session service
-│   ├── 📁 analyzers/                # Standard, spaCy & AI resume analyzers + parser
-│   ├── 📁 builders/                 # DOCX resume builder
-│   ├── 📁 services/                 # Dashboard, feedback & Excel services
-│   └── 📁 jobs/                     # Job portals, companies, filters & LinkedIn scraper
-├── 📁 scripts/                      # Admin & setup CLI utilities
-│   ├── 📄 setup_chromedriver.py     # ChromeDriver setup
-│   ├── 📄 create_admin.py           # Admin account creator
-│   ├── 📄 reset_admin_password.py   # Admin password reset
-│   └── 📄 check_gemini_models.py    # Gemini model diagnostic script
-├── 📁 screenshots/                  # Application screenshots
-├── 📁 poppler/                      # Poppler for PDF processing
-└── 📁 venv/                         # Virtual environment (gitignored)
+├── 📄 app.py                 # Main application file
+├── 📄 requirements.txt      # Python dependencies
+├── 📄 .env.example         # Environment variables template
+├── 📄 README.md            # Project documentation
+├── 📄 run_app.py           # Application launcher
+├── 📄 setup_chromedriver.py # ChromeDriver setup
+├── 📄 create_admin.py      # Admin account creator
+├── 📄 reset_admin_password.py # Admin password reset
+├── 📁 config/              # Configuration modules
+│   ├── 📄 database.py      # Database operations
+│   ├── 📄 courses.py       # Course recommendations
+│   └── 📄 job_roles.py     # Job role definitions
+├── 📁 utils/               # Utility modules
+│   ├── 📄 ai_resume_analyzer.py  # AI analysis engine
+│   ├── 📄 resume_analyzer.py      # Basic analysis
+│   ├── 📄 resume_builder.py      # Resume builder
+│   ├── 📄 resume_parser.py       # Resume parsing
+│   ├── 📄 database.py            # Database utilities
+│   └── 📄 excel_manager.py       # Excel export
+├── 📁 dashboard/           # Dashboard components
+├── 📁 feedback/            # Feedback system
+├── 📁 jobs/               # Job search functionality
+│   ├── 📄 job_search.py    # Job search
+│   ├── 📄 linkedin_scraper.py # LinkedIn scraper
+│   ├── 📄 companies.py     # Company data
+│   ├── 📄 suggestions.py   # Job suggestions
+│   └── 📄 job_portals.py   # Job portals
+├── 📁 style/              # CSS styles
+│   └── 📄 style.css        # Main styles
+├── 📁 screenshots/        # Application screenshots
+├── 📁 poppler/            # Poppler for PDF processing
+└── 📁 venv/              # Virtual environment (gitignored)
 ```
 
 ---
